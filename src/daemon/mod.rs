@@ -23,7 +23,7 @@ use crate::{
             app_snapshot::AppSnapshot, cpu_sample::CpuSample, managed_unit::ManagedUnit,
             wake_signals::WakeSignals, window_group::WindowGroup,
         },
-        policy_router::PolicyRouter,
+        policy_router::{PolicyRouter, RevertOutcome},
     },
 };
 
@@ -64,17 +64,10 @@ impl Daemon {
 
         // unit is empty, remove from units
 
-        // attempt to revert applied policy (if it fails we dont care)
-        if let Some(applied) = unit.applied_policy
-            && let Err(error) = self
-                .policy_router
+        if let Some(applied) = unit.applied_policy {
+            self.policy_router
                 .revert(applied, unit_path, &unit.name)
-                .await
-        {
-            warn!(
-                "failed to revert {applied:?} for unit {}: {error}",
-                unit.name
-            );
+                .await;
         }
 
         self.units.remove(unit_path);
@@ -218,12 +211,9 @@ impl Daemon {
             }
 
             if let Some(old_policy) = old_policy
-                && let Err(error) = self.policy_router.revert(old_policy, key, &unit.name).await
+                && self.policy_router.revert(old_policy, key, &unit.name).await
+                    == RevertOutcome::Incomplete
             {
-                warn!(
-                    "failed to revert {old_policy:?} for unit {}: {error}",
-                    unit.name
-                );
                 continue;
             }
 
@@ -288,13 +278,10 @@ impl Daemon {
 
     pub async fn exit(&self) {
         for (unit_path, unit) in &self.units {
-            if let Some(policy) = unit.applied_policy
-                && let Err(error) = self
-                    .policy_router
+            if let Some(policy) = unit.applied_policy {
+                self.policy_router
                     .revert(policy, unit_path, &unit.name)
-                    .await
-            {
-                warn!("failed to revert policy for unit {}: {}", unit.name, error);
+                    .await;
             }
         }
     }

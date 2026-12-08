@@ -7,6 +7,12 @@ use crate::{
 use futures::future::try_join_all;
 use log::warn;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RevertOutcome {
+    Complete,
+    Incomplete,
+}
+
 pub struct PolicyRouter {
     performance: Vec<Action>,
     background_idle: Vec<Action>,
@@ -78,20 +84,17 @@ impl PolicyRouter {
         policy: Policy,
         unit_path: &UnitPath,
         unit_name: &UnitName,
-    ) -> Result<(), ActionError> {
-        let mut reverted = Vec::new();
+    ) -> RevertOutcome {
+        let mut outcome = RevertOutcome::Complete;
 
         for action in self.map_policy_to_actions(policy).iter().rev() {
-            match action.revert(unit_path, unit_name).await {
-                Ok(()) => reverted.push(action),
-                Err(error) => {
-                    restore_reverted(&reverted, unit_path, unit_name).await;
-                    return Err(error);
-                }
+            if let Err(error) = action.revert(unit_path, unit_name).await {
+                warn!("failed to revert {policy:?} action for unit {unit_name}: {error}");
+                outcome = RevertOutcome::Incomplete;
             }
         }
 
-        Ok(())
+        outcome
     }
 }
 
@@ -99,14 +102,6 @@ async fn rollback_applied(actions: &[&Action], unit_path: &UnitPath, unit_name: 
     for action in actions.iter().rev() {
         if let Err(error) = action.revert(unit_path, unit_name).await {
             warn!("failed to roll back action for unit {unit_name}: {error}");
-        }
-    }
-}
-
-async fn restore_reverted(actions: &[&Action], unit_path: &UnitPath, unit_name: &UnitName) {
-    for action in actions.iter().rev() {
-        if let Err(error) = action.apply(unit_path, unit_name).await {
-            warn!("failed to restore action for unit {unit_name}: {error}");
         }
     }
 }

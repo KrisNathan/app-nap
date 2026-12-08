@@ -35,7 +35,8 @@ fi
 cat >"${SERVICE_PATH}" <<EOF
 [Unit]
 Description=App Nap daemon
-After=graphical-session.target
+PartOf=graphical-session.target
+After=graphical-session.target plasma-powerdevil.service
 
 [Service]
 Type=simple
@@ -44,11 +45,12 @@ Restart=on-failure
 RestartSec=2
 
 [Install]
-WantedBy=default.target
+WantedBy=graphical-session.target
 EOF
 
 systemctl --user daemon-reload
-systemctl --user enable --now app-nap.service
+systemctl --user reenable app-nap.service
+systemctl --user restart app-nap.service
 
 if kpackagetool6 --type=KWin/Script --list 2>/dev/null | grep -q 'appnap'; then
   kpackagetool6 --type=KWin/Script -u "${ROOT_DIR}/kwin-appnap"
